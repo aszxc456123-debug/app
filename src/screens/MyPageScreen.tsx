@@ -176,20 +176,11 @@ export const MyPageScreen: React.FC<MyPageScreenProps> = ({
                 <span className="text-[17px] font-extrabold text-[#111827]">
                   {user.nickname}
                 </span>
-                {user.isVerified ? (
+                {user.isVerified && (
                   <span className="inline-flex items-center gap-1 bg-[#C8F7DC] text-[#057A55] text-[11px] font-bold px-2.5 py-0.5 rounded-full">
                     <CheckCircle2 className="w-3 h-3" />
                     인하공전 재학생 인증
                   </span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setActiveModal('verify')}
-                    className="inline-flex items-center gap-1 bg-[#EFF4FF] text-[#1D56F0] text-[11px] font-bold px-2.5 py-0.5 rounded-full cursor-pointer"
-                  >
-                    <CheckCircle2 className="w-3 h-3" />
-                    테스트 로그인 · 시연 모드
-                  </button>
                 )}
               </div>
               <p className="text-[12.5px] text-[#6B7280] mt-0.5">{user.department}</p>
@@ -569,9 +560,10 @@ export const MyPageScreen: React.FC<MyPageScreenProps> = ({
                     현재 상태:{' '}
                     {user.isVerified
                       ? '인하공전 웹메일 인증 완료'
-                      : '테스트 로그인 (시연 모드 · 실제 재학생 미인증)'}
+                      : '일반 학번 로그인 (학교 이메일 미인증)'}
                   </p>
-                  <p className="text-[12px] text-[#6B7280]">이메일: {user.email}</p>
+                  <p className="text-[12px] text-[#6B7280]">학번: {user.studentId}</p>
+                  <p className="text-[12px] text-[#6B7280]">계정: {user.email}</p>
                   <p className="text-[12px] text-[#6B7280]">소속: {user.department}</p>
                 </div>
                 {!user.isVerified && (
@@ -583,7 +575,7 @@ export const MyPageScreen: React.FC<MyPageScreenProps> = ({
                     }}
                     className="w-full h-11 rounded-xl bg-[#1D56F0] text-white font-bold text-[13.5px] cursor-pointer"
                   >
-                    로그인 화면으로 이동 (로그아웃)
+                    로그아웃 후 다른 계정으로 로그인
                   </button>
                 )}
               </div>

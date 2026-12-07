@@ -61,17 +61,29 @@ export function translateSupabaseAuthError(error: unknown): string {
       : String(error ?? '');
   const lower = message.toLowerCase();
 
+  if (lower.includes('invalid login credentials') || lower.includes('invalid_credentials')) {
+    return '학번 또는 비밀번호가 올바르지 않습니다.';
+  }
+  if (lower.includes('user already registered') || lower.includes('already been registered')) {
+    return '이미 가입된 학번입니다. 로그인 버튼을 눌러 주세요.';
+  }
+  if (lower.includes('password') && (lower.includes('6') || lower.includes('short') || lower.includes('weak'))) {
+    return '비밀번호는 최소 6자 이상 입력해 주세요.';
+  }
+  if (lower.includes('email not confirmed')) {
+    return '이메일 미인증 상태입니다. Supabase의 Confirm email 설정이 OFF인지 확인해 주세요.';
+  }
   if (lower.includes('rate limit') || lower.includes('429') || lower.includes('security purposes')) {
-    return '요청 횟수 제한을 초과했습니다. 잠시 후(약 1분 뒤) 다시 시도해 주세요.';
+    return '요청 횟수 제한을 초과했습니다. 잠시 후 다시 시도해 주세요.';
   }
   if (lower.includes('expired') || lower.includes('invalid') || lower.includes('token')) {
-    return '인증번호가 일치하지 않거나 만료되었습니다. 6자리 숫자를 다시 확인해 주세요.';
+    return '인증 정보가 유효하지 않거나 만료되었습니다. 다시 확인해 주세요.';
   }
   if (lower.includes('network') || lower.includes('fetch') || lower.includes('failed to fetch')) {
     return '네트워크 연결이 원활하지 않습니다. 인터넷 연결을 확인한 후 다시 시도해 주세요.';
   }
   if (lower.includes('email_address_invalid') || lower.includes('invalid email')) {
-    return '유효한 인하공전 웹메일(@itc.ac.kr) 주소를 입력해 주세요.';
+    return '유효한 학번 형식을 입력해 주세요. (영문, 숫자만 사용 가능)';
   }
-  return `인증 처리 중 오류가 발생했습니다: ${message || '잠시 후 다시 시도해 주세요.'}`;
+  return `로그인 처리 중 오류가 발생했습니다: ${message || '잠시 후 다시 시도해 주세요.'}`;
 }

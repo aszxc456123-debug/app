@@ -297,8 +297,8 @@ export async function ensureUserProfile(
       department: defaultDepartment,
       school_email: email,
       auth_method: 'webmail' as const,
-      is_verified: true,
-      verified_at: new Date().toISOString(),
+      is_verified: false,
+      verified_at: null,
     };
 
     const { data: inserted, error: insertError } = await client
@@ -328,19 +328,6 @@ export async function ensureUserProfile(
       }
     } else {
       profileRow = inserted as DbProfileRow;
-    }
-  } else if (!profileRow.is_verified) {
-    const { data: updated, error: updateError } = await client
-      .from('profiles')
-      .update({
-        is_verified: true,
-        verified_at: new Date().toISOString(),
-      })
-      .eq('id', authUser.id)
-      .select('*')
-      .single();
-    if (!updateError && updated) {
-      profileRow = updated as DbProfileRow;
     }
   }
 
@@ -399,7 +386,7 @@ export async function fetchItems(hasAuthSession: boolean): Promise<RentalItem[]>
       ownerId: row.lender_id || '',
       ownerNickname: ownerProfile?.nickname || row.lender_name || '인하학우',
       ownerDepartment: ownerProfile?.department || '인하공전 재학생',
-      ownerVerified: ownerProfile ? ownerProfile.is_verified : true,
+      ownerVerified: ownerProfile ? ownerProfile.is_verified : false,
       ownerMannerScore: ownerProfile ? Number(ownerProfile.manner_score) : 98.5,
       ownerCompletedCount: 5,
       title: row.title,
@@ -630,11 +617,11 @@ export async function fetchMyRentals(
         lender?.nickname || dbItem?.lender_name || fbItem?.ownerNickname || '물품 소유자',
       ownerDepartment:
         lender?.department || fbItem?.ownerDepartment || '인하공전 재학생',
-      ownerVerified: lender ? lender.is_verified : true,
+      ownerVerified: lender ? lender.is_verified : false,
       borrowerId: r.borrower_id,
       borrowerNickname: borrower?.nickname || '인하학우',
       borrowerDepartment: borrower?.department || '인하공전 재학생',
-      borrowerVerified: borrower ? borrower.is_verified : true,
+      borrowerVerified: borrower ? borrower.is_verified : false,
       startDate: r.start_date,
       endDate: r.due_date,
       days: r.rental_days,

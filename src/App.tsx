@@ -8,7 +8,6 @@ import {
   INITIAL_NOTIFICATIONS,
   INITIAL_RENTALS,
   INITIAL_REVIEWS,
-  MOCK_CURRENT_USER,
 } from './data/mockData';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { HomeScreen } from './screens/HomeScreen';
@@ -45,89 +44,27 @@ import type {
   TabRoute,
 } from './types';
 
-const DEFAULT_MOCK_WISHLIST = [
-  'item-calc-570ex',
-  'item-powerbank-20k',
-  'item-umbrella-navy',
-  'item-charger-65w',
-  'item-laptop-m2',
-];
-
-const DEMO_USER_STORAGE_KEY = 'inhatc_demo_session_user';
-const DEMO_DATA_STORAGE_KEY = 'inhatc_demo_session_data';
-
-interface PersistedDemoData {
-  items: RentalItem[];
-  rentals: RentalRecord[];
-  messagesByRental: Record<string, ChatMessage[]>;
-  borrowRequests: BorrowRequestPost[];
-  reviews: CampusReview[];
-  notifications: AppNotification[];
-  wishlistIds: string[];
-}
-
-function loadDemoSessionUser(): StudentUser | null {
-  try {
-    const raw = localStorage.getItem(DEMO_USER_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as StudentUser;
-    if (parsed && parsed.isMockUser && !parsed.isVerified && parsed.id) {
-      return parsed;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-function loadDemoSessionData(): PersistedDemoData | null {
-  try {
-    const raw = localStorage.getItem(DEMO_DATA_STORAGE_KEY);
-    if (!raw) return null;
-    return JSON.parse(raw) as PersistedDemoData;
-  } catch {
-    return null;
-  }
-}
-
 function getWishlistStorageKey(userId: string) {
   return `inhatc_borrow_wishlist_${userId}`;
 }
 
 export default function App() {
-  const initialDemoUser = useMemo(() => loadDemoSessionUser(), []);
-  const initialDemoData = useMemo(
-    () => (initialDemoUser ? loadDemoSessionData() : null),
-    [initialDemoUser]
-  );
-
-  const [currentUser, setCurrentUser] = useState<StudentUser | null>(initialDemoUser);
+  const [currentUser, setCurrentUser] = useState<StudentUser | null>(null);
   const [activeTab, setActiveTab] = useState<TabRoute>('home');
   const [selectedItem, setSelectedItem] = useState<RentalItem | null>(null);
   const [activeRentalId, setActiveRentalId] = useState<string | null>(null);
 
-  const [items, setItems] = useState<RentalItem[]>(
-    initialDemoData?.items || INITIAL_ITEMS
-  );
-  const [rentals, setRentals] = useState<RentalRecord[]>(
-    initialDemoData?.rentals || INITIAL_RENTALS
-  );
+  const [items, setItems] = useState<RentalItem[]>(INITIAL_ITEMS);
+  const [rentals, setRentals] = useState<RentalRecord[]>([]);
   const [messagesByRental, setMessagesByRental] = useState<
     Record<string, ChatMessage[]>
-  >(initialDemoData?.messagesByRental || INITIAL_MESSAGES);
-  const [borrowRequests, setBorrowRequests] = useState<BorrowRequestPost[]>(
-    initialDemoData?.borrowRequests || INITIAL_BORROW_REQUESTS
-  );
-  const [reviews, setReviews] = useState<CampusReview[]>(
-    initialDemoData?.reviews || INITIAL_REVIEWS
-  );
-  const [mockNotifications, setMockNotifications] = useState<AppNotification[]>(
-    initialDemoData?.notifications || INITIAL_NOTIFICATIONS
-  );
+  >({});
+  const [borrowRequests, setBorrowRequests] =
+    useState<BorrowRequestPost[]>(INITIAL_BORROW_REQUESTS);
+  const [reviews, setReviews] = useState<CampusReview[]>([]);
+  const [mockNotifications, setMockNotifications] = useState<AppNotification[]>([]);
   const [readNotifIds, setReadNotifIds] = useState<string[]>([]);
-  const [wishlistIds, setWishlistIds] = useState<string[]>(
-    initialDemoData?.wishlistIds || DEFAULT_MOCK_WISHLIST
-  );
+  const [wishlistIds, setWishlistIds] = useState<string[]>([]);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const itemsRef = useRef<RentalItem[]>(items);
@@ -186,38 +123,17 @@ export default function App() {
     [loadLiveItems, showToast]
   );
 
-  // Persist demo user & isolated demo data in localStorage so demo login state survives refresh
+  // Load real items from Supabase on initial mount
   useEffect(() => {
-    if (!currentUser || !currentUser.isMockUser) return;
-    try {
-      localStorage.setItem(DEMO_USER_STORAGE_KEY, JSON.stringify(currentUser));
-      const demoPayload: PersistedDemoData = {
-        items,
-        rentals,
-        messagesByRental,
-        borrowRequests,
-        reviews,
-        notifications: mockNotifications,
-        wishlistIds,
-      };
-      localStorage.setItem(DEMO_DATA_STORAGE_KEY, JSON.stringify(demoPayload));
-    } catch {
-      // Ignore storage quota errors (e.g. large uploaded images)
-    }
-  }, [
-    currentUser,
-    items,
-    rentals,
-    messagesByRental,
-    borrowRequests,
-    reviews,
-    mockNotifications,
-    wishlistIds,
-  ]);
+    void loadLiveItems(false);
+  }, [loadLiveItems]);
 
-  // Restore wishlist for real authenticated user
+  // Restore wishlist per user
   useEffect(() => {
-    if (!currentUser || currentUser.isMockUser) return;
+    if (!currentUser) {
+      setWishlistIds([]);
+      return;
+    }
     try {
       const saved = localStorage.getItem(getWishlistStorageKey(currentUser.id));
       setWishlistIds(saved ? (JSON.parse(saved) as string[]) : []);
@@ -226,10 +142,9 @@ export default function App() {
     }
   }, [currentUser]);
 
-  // Restore and listen to Supabase Auth session ONLY when not in isolated demo mode
+  // Restore and listen to real Supabase Auth session
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return;
-    if (loadDemoSessionUser()) return;
 
     const mapSessionUser = async (sessionUser: { id: string; email?: string }) => {
       const email = sessionUser.email;
@@ -246,23 +161,25 @@ export default function App() {
         await loadAuthenticatedUserData(profileUser);
       } catch (err) {
         const msg =
-          err instanceof Error ? err.message : '재학생 프로필 연동 중 오류가 발생했습니다.';
+          err instanceof Error ? err.message : '프로필 연동 중 오류가 발생했습니다.';
         showToast(msg);
       }
     };
 
     void supabase.auth.getSession().then(({ data }) => {
-      if (data.session?.user && !loadDemoSessionUser()) {
+      if (data.session?.user) {
         void mapSessionUser(data.session.user);
       }
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (loadDemoSessionUser()) return;
       if (session?.user) {
         void mapSessionUser(session.user);
       } else {
-        setCurrentUser((prev) => (prev && !prev.isMockUser ? null : prev));
+        setCurrentUser(null);
+        setRentals([]);
+        setMessagesByRental({});
+        setReviews([]);
       }
     });
 
@@ -271,7 +188,7 @@ export default function App() {
     };
   }, [loadAuthenticatedUserData, showToast]);
 
-  // Realtime updates for real authenticated users only
+  // Realtime updates for authenticated user's rentals & chat messages
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase || !currentUser || currentUser.isMockUser) {
       return;
@@ -300,49 +217,19 @@ export default function App() {
     };
   }, [currentUser, loadAuthenticatedUserData]);
 
-  const resetDemoDataset = () => {
-    setItems(INITIAL_ITEMS);
-    setRentals(INITIAL_RENTALS);
-    setMessagesByRental(INITIAL_MESSAGES);
-    setBorrowRequests(INITIAL_BORROW_REQUESTS);
-    setReviews(INITIAL_REVIEWS);
-    setMockNotifications(INITIAL_NOTIFICATIONS);
-    setWishlistIds(DEFAULT_MOCK_WISHLIST);
-  };
-
-  const handleSkipMock = () => {
-    resetDemoDataset();
-    setCurrentUser(MOCK_CURRENT_USER);
-    setActiveTab('home');
-    setSelectedItem(null);
-    setActiveRentalId(null);
-    showToast('시연용 테스트 사용자로 입장했습니다.');
-  };
-
   const handleAuthenticated = async (user: StudentUser) => {
     setCurrentUser(user);
     setActiveTab('home');
     setSelectedItem(null);
     setActiveRentalId(null);
-    if (user.isMockUser) {
-      resetDemoDataset();
-      showToast('시연용 테스트 로그인으로 입장했습니다.');
-    } else {
-      setRentals([]);
-      setMessagesByRental({});
-      setReviews([]);
-      await loadAuthenticatedUserData(user);
-      showToast('인하공전 재학생 웹메일 인증이 완료되었습니다!');
-    }
+    setRentals([]);
+    setMessagesByRental({});
+    setReviews([]);
+    await loadAuthenticatedUserData(user);
+    showToast(`${user.studentId} 학번으로 로그인되었습니다.`);
   };
 
   const handleLogout = async () => {
-    try {
-      localStorage.removeItem(DEMO_USER_STORAGE_KEY);
-      localStorage.removeItem(DEMO_DATA_STORAGE_KEY);
-    } catch {
-      // Ignore storage error
-    }
     if (isSupabaseConfigured && supabase) {
       await supabase.auth.signOut();
     }
@@ -350,7 +237,10 @@ export default function App() {
     setSelectedItem(null);
     setActiveRentalId(null);
     setActiveTab('home');
-    resetDemoDataset();
+    setRentals([]);
+    setMessagesByRental({});
+    setReviews([]);
+    void loadLiveItems(false);
     showToast('로그아웃되었습니다.');
   };
 
@@ -358,7 +248,7 @@ export default function App() {
     setWishlistIds((prev) => {
       const exists = prev.includes(itemId);
       const next = exists ? prev.filter((id) => id !== itemId) : [...prev, itemId];
-      if (currentUser && !currentUser.isMockUser) {
+      if (currentUser) {
         try {
           localStorage.setItem(
             getWishlistStorageKey(currentUser.id),
@@ -390,26 +280,6 @@ export default function App() {
   ): Promise<{ ok: boolean; error?: string }> => {
     if (!currentUser) {
       return { ok: false, error: '로그인이 필요합니다.' };
-    }
-
-    // Isolated demo mode: register into separate test dataset without touching real DB
-    if (currentUser.isMockUser) {
-      const newDemoItem: RentalItem = {
-        ...itemData,
-        id: `demo-item-${Date.now()}`,
-        ownerId: currentUser.id,
-        ownerNickname: currentUser.nickname,
-        ownerDepartment: currentUser.department,
-        ownerVerified: false,
-        ownerMannerScore: currentUser.mannerScore,
-        ownerCompletedCount: currentUser.completedCount,
-        status: '대여 가능',
-        bookedDates: [6, 7],
-        createdAt: new Date().toISOString(),
-      };
-      setItems((prev) => [newDemoItem, ...prev]);
-      setActiveTab('home');
-      return { ok: true };
     }
 
     if (!isSupabaseConfigured || !supabase) {
@@ -467,57 +337,6 @@ export default function App() {
       return;
     }
 
-    if (currentUser.isMockUser) {
-      const newRentalId = `demo-rental-${Date.now()}`;
-      const newRental: RentalRecord = {
-        id: newRentalId,
-        itemId: item.id,
-        itemTitle: item.title,
-        itemImage: item.images[0] || '',
-        dailyPrice: item.dailyPrice,
-        deposit: item.deposit,
-        isFree: item.isFree,
-        ownerId: item.ownerId,
-        ownerNickname: item.ownerNickname,
-        ownerDepartment: item.ownerDepartment,
-        ownerVerified: item.ownerVerified,
-        borrowerId: currentUser.id,
-        borrowerNickname: currentUser.nickname,
-        borrowerDepartment: currentUser.department,
-        borrowerVerified: currentUser.isVerified,
-        startDate: '2026-12-10',
-        endDate: '2026-12-12',
-        days: 3,
-        totalRentalFee: item.isFree ? 0 : item.dailyPrice * 3,
-        pickupTimeText: '시간 협의 중',
-        pickupLocation: `인하공전 ${item.primaryLocation}`,
-        status: '대여 신청',
-        reminderEnabled: true,
-        paymentNote: item.isFree
-          ? '무료 대여'
-          : '직거래 현장 정산 (시연 모드)',
-        createdAt: new Date().toISOString(),
-      };
-      setRentals((prev) => [newRental, ...prev]);
-      setMessagesByRental((prev) => ({
-        ...prev,
-        [newRentalId]: [
-          {
-            id: `msg-init-${Date.now()}`,
-            rentalId: newRentalId,
-            senderId: currentUser.id,
-            senderName: currentUser.nickname,
-            text: `안녕하세요! '${item.title}' 대여 문의드립니다.`,
-            timestamp: '방금',
-          },
-        ],
-      }));
-      setSelectedItem(null);
-      setActiveTab('chat');
-      setActiveRentalId(newRentalId);
-      return;
-    }
-
     try {
       const createdRental = await createRentalInDb({
         item,
@@ -569,100 +388,6 @@ export default function App() {
     const days = endDay - startDay + 1;
     const pickupScheduleText = `${Number(monthYear.slice(5))}월 ${startDay}일 오후 1:30`;
 
-    if (currentUser.isMockUser) {
-      const totalRentalFee = item.isFree ? 0 : item.dailyPrice * days;
-      const newRentalId = `demo-rental-${Date.now()}`;
-      const newRental: RentalRecord = {
-        id: newRentalId,
-        itemId: item.id,
-        itemTitle: item.title,
-        itemImage: item.images[0] || '',
-        dailyPrice: item.dailyPrice,
-        deposit: item.deposit,
-        isFree: item.isFree,
-        ownerId: item.ownerId,
-        ownerNickname: item.ownerNickname,
-        ownerDepartment: item.ownerDepartment,
-        ownerVerified: item.ownerVerified,
-        borrowerId: currentUser.id,
-        borrowerNickname: currentUser.nickname,
-        borrowerDepartment: currentUser.department,
-        borrowerVerified: currentUser.isVerified,
-        startDate,
-        endDate,
-        days,
-        totalRentalFee,
-        pickupTimeText: pickupScheduleText,
-        pickupLocation: `인하공전 ${location}`,
-        status: '대여 신청',
-        reminderEnabled: true,
-        paymentNote: item.isFree
-          ? '무료 대여'
-          : '직거래 현장 확인 (시연 모드)',
-        createdAt: new Date().toISOString(),
-      };
-
-      setRentals((prev) => [newRental, ...prev]);
-
-      if (monthYear === '2026-12') {
-        const addedDays: number[] = [];
-        for (let d = startDay; d <= endDay; d++) addedDays.push(d);
-        setItems((prev) =>
-          prev.map((it) =>
-            it.id === item.id
-              ? {
-                  ...it,
-                  status: '예약 중',
-                  bookedDates: Array.from(new Set([...it.bookedDates, ...addedDays])),
-                }
-              : it
-          )
-        );
-      }
-
-      setMessagesByRental((prev) => ({
-        ...prev,
-        [newRentalId]: [
-          {
-            id: `msg-sys-${Date.now()}`,
-            rentalId: newRentalId,
-            senderId: 'system',
-            senderName: '시스템',
-            text: `${startDate} ~ ${endDate} (${days}일) 대여 신청이 접수되었습니다. (${location})`,
-            timestamp: '방금',
-            isSystem: true,
-          },
-          {
-            id: `msg-borrow-${Date.now() + 1}`,
-            rentalId: newRentalId,
-            senderId: currentUser.id,
-            senderName: currentUser.nickname,
-            text: `안녕하세요! ${startDate.slice(5)}부터 ${days}일간 대여 신청했습니다. ${location}에서 뵐 수 있을까요?`,
-            timestamp: '방금',
-          },
-        ],
-      }));
-
-      setMockNotifications((prev) => [
-        {
-          id: `notif-${Date.now()}`,
-          title: '대여 신청 완료',
-          message: `${item.title} 대여 신청이 완료되어 1:1 채팅이 열렸습니다.`,
-          timeText: '방금 전',
-          isRead: false,
-          rentalId: newRentalId,
-          type: 'request',
-        },
-        ...prev,
-      ]);
-
-      setSelectedItem(null);
-      setActiveTab('chat');
-      setActiveRentalId(newRentalId);
-      showToast('대여 신청이 접수되었습니다. 채팅에서 수령 약속을 잡아보세요!');
-      return;
-    }
-
     try {
       const createdRental = await createRentalInDb({
         item,
@@ -694,26 +419,6 @@ export default function App() {
     text: string
   ): Promise<boolean> => {
     if (!currentUser) return false;
-
-    if (currentUser.isMockUser) {
-      const now = new Date();
-      const timestamp = `${String(now.getHours()).padStart(2, '0')}:${String(
-        now.getMinutes()
-      ).padStart(2, '0')}`;
-      const newMsg: ChatMessage = {
-        id: `msg-${Date.now()}`,
-        rentalId,
-        senderId: currentUser.id,
-        senderName: currentUser.nickname,
-        text,
-        timestamp,
-      };
-      setMessagesByRental((prev) => ({
-        ...prev,
-        [rentalId]: [...(prev[rentalId] || []), newMsg],
-      }));
-      return true;
-    }
 
     const targetRental = rentals.find((r) => r.id === rentalId);
     if (!targetRental) {
@@ -765,45 +470,6 @@ export default function App() {
       거절: '대여 신청이 거절되었습니다.',
     };
 
-    if (currentUser.isMockUser) {
-      setRentals((prev) =>
-        prev.map((r) => (r.id === rentalId ? { ...r, status: nextStatus } : r))
-      );
-
-      setItems((prev) =>
-        prev.map((it) => {
-          if (it.id !== target.itemId) return it;
-          if (nextStatus === '승인') return { ...it, status: '예약 중' };
-          if (nextStatus === '물품 수령' || nextStatus === '대여 중') {
-            return { ...it, status: '대여 중' };
-          }
-          if (nextStatus === '반납 완료' || nextStatus === '거절') {
-            return { ...it, status: '대여 가능' };
-          }
-          return it;
-        })
-      );
-
-      setMessagesByRental((prev) => ({
-        ...prev,
-        [rentalId]: [
-          ...(prev[rentalId] || []),
-          {
-            id: `msg-st-${Date.now()}`,
-            rentalId,
-            senderId: 'system',
-            senderName: '시스템',
-            text: statusMsgMap[nextStatus],
-            timestamp: '방금',
-            isSystem: true,
-          },
-        ],
-      }));
-
-      showToast(statusMsgMap[nextStatus]);
-      return true;
-    }
-
     try {
       await updateRentalWorkflowInDb({
         rental: target,
@@ -834,31 +500,6 @@ export default function App() {
   ): Promise<boolean> => {
     if (!currentUser) return false;
 
-    if (currentUser.isMockUser) {
-      setRentals((prev) =>
-        prev.map((r) =>
-          r.id === rentalId ? { ...r, pickupTimeText, pickupLocation } : r
-        )
-      );
-      setMessagesByRental((prev) => ({
-        ...prev,
-        [rentalId]: [
-          ...(prev[rentalId] || []),
-          {
-            id: `msg-loc-${Date.now()}`,
-            rentalId,
-            senderId: 'system',
-            senderName: '시스템',
-            text: `수령 약속이 변경되었습니다: ${pickupTimeText} · ${pickupLocation}`,
-            timestamp: '방금',
-            isSystem: true,
-          },
-        ],
-      }));
-      showToast('수령 시간 및 장소가 변경되었습니다.');
-      return true;
-    }
-
     const target = rentals.find((r) => r.id === rentalId);
     if (!target) return false;
 
@@ -885,16 +526,6 @@ export default function App() {
     const target = rentals.find((r) => r.id === rentalId);
     if (!target) return;
 
-    if (currentUser.isMockUser) {
-      setRentals((prev) =>
-        prev.map((r) =>
-          r.id === rentalId ? { ...r, reminderEnabled: !r.reminderEnabled } : r
-        )
-      );
-      showToast('반납 알림 설정이 업데이트되었습니다.');
-      return;
-    }
-
     try {
       const nextEnabled = !target.reminderEnabled;
       await toggleRentalReminderInDb(rentalId, nextEnabled);
@@ -916,37 +547,6 @@ export default function App() {
     newEndDate: string
   ): Promise<boolean> => {
     if (!currentUser) return false;
-
-    if (currentUser.isMockUser) {
-      setRentals((prev) =>
-        prev.map((r) =>
-          r.id === rentalId
-            ? {
-                ...r,
-                extensionRequestedTo: newEndDate,
-                extensionStatus: '대기 중',
-              }
-            : r
-        )
-      );
-      setMessagesByRental((prev) => ({
-        ...prev,
-        [rentalId]: [
-          ...(prev[rentalId] || []),
-          {
-            id: `msg-ext-${Date.now()}`,
-            rentalId,
-            senderId: 'system',
-            senderName: '시스템',
-            text: `${newEndDate}까지 대여 기간 연장을 요청했습니다.`,
-            timestamp: '방금',
-            isSystem: true,
-          },
-        ],
-      }));
-      showToast('대여 기간 연장 요청을 전송했습니다.');
-      return true;
-    }
 
     const target = rentals.find((r) => r.id === rentalId);
     if (!target) return false;
@@ -970,41 +570,6 @@ export default function App() {
 
   const handleRespondExtension = async (rentalId: string, approved: boolean) => {
     if (!currentUser) return;
-
-    if (currentUser.isMockUser) {
-      setRentals((prev) =>
-        prev.map((r) => {
-          if (r.id !== rentalId) return r;
-          if (!approved) {
-            return { ...r, extensionStatus: '거절됨' };
-          }
-          return {
-            ...r,
-            endDate: r.extensionRequestedTo || r.endDate,
-            extensionStatus: '승인됨',
-          };
-        })
-      );
-      setMessagesByRental((prev) => ({
-        ...prev,
-        [rentalId]: [
-          ...(prev[rentalId] || []),
-          {
-            id: `msg-ext-res-${Date.now()}`,
-            rentalId,
-            senderId: 'system',
-            senderName: '시스템',
-            text: approved
-              ? '대여 기간 연장 요청이 승인되었습니다.'
-              : '대여 기간 연장 요청이 거절되었습니다.',
-            timestamp: '방금',
-            isSystem: true,
-          },
-        ],
-      }));
-      showToast(approved ? '연장을 승인했습니다.' : '연장을 거절했습니다.');
-      return;
-    }
 
     const target = rentals.find((r) => r.id === rentalId);
     if (!target) return;
@@ -1031,28 +596,6 @@ export default function App() {
     comment: string
   ): Promise<boolean> => {
     if (!currentUser) return false;
-
-    if (currentUser.isMockUser) {
-      setRentals((prev) =>
-        prev.map((r) =>
-          r.id === rentalId ? { ...r, reviewedByBorrower: true } : r
-        )
-      );
-      setReviews((prev) => [
-        {
-          id: `rev-${Date.now()}`,
-          authorDepartment: currentUser.department,
-          contextTag: '시연 대여 후기',
-          rating,
-          comment,
-          isSample: false,
-          createdAt: new Date().toISOString().slice(0, 10),
-        },
-        ...prev,
-      ]);
-      showToast('소중한 대여 후기가 등록되었습니다!');
-      return true;
-    }
 
     const target = rentals.find((r) => r.id === rentalId);
     if (!target) return false;
@@ -1101,9 +644,7 @@ export default function App() {
   };
 
   const notifications = useMemo<AppNotification[]>(() => {
-    if (!currentUser || currentUser.isMockUser) {
-      return mockNotifications;
-    }
+    if (!currentUser) return mockNotifications;
     const derived: AppNotification[] = [];
     rentals.forEach((r) => {
       if (r.ownerId === currentUser.id && r.status === '대여 신청') {
@@ -1169,7 +710,6 @@ export default function App() {
       {!currentUser ? (
         <div className="flex-1 flex flex-col">
           <OnboardingScreen
-            onSkipMock={handleSkipMock}
             onAuthenticated={(u) => void handleAuthenticated(u)}
           />
         </div>
@@ -1213,13 +753,10 @@ export default function App() {
                       }
                     }}
                     onMarkAllRead={() => {
-                      if (currentUser.isMockUser) {
-                        setMockNotifications((prev) =>
-                          prev.map((n) => ({ ...n, isRead: true }))
-                        );
-                      } else {
-                        setReadNotifIds(notifications.map((n) => n.id));
-                      }
+                      setMockNotifications((prev) =>
+                        prev.map((n) => ({ ...n, isRead: true }))
+                      );
+                      setReadNotifIds(notifications.map((n) => n.id));
                     }}
                   />
                 )}
