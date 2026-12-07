@@ -1,0 +1,6 @@
+{
+  "name": "인하공전 빌려줘 (InhaTC Borrow)",
+  "description": "인하공업전문대학 재학생 전용 캠퍼스 물품 대여 및 공유 플랫폼",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
